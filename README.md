@@ -65,13 +65,21 @@ These backends need testing on physical machines. Layers and Bolt controls curre
 ## Logi Bolt on Linux
 
 Connect one Bolt receiver with an MX Keys Mini or Signature M650 L.
+On systems with systemd and udev, grant the active desktop session access to the Bolt control interface and virtual input.
+Anyone with access to `/dev/uinput` can send keyboard events. Only grant access on a trusted desktop.
+
+```sh
+sudo install -Dm644 packaging/70-mehardware.rules /etc/udev/rules.d/70-mehardware.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --settle --subsystem-match=hidraw --subsystem-match=misc --sysname-match="hidraw*" --sysname-match=uinput
+```
+
 Wake the devices, then check the receiver.
 
 ```sh
 ./target/release/mehardware logitech --check
 ```
 
-Your desktop user needs access to the receiver's hidraw interface and `/dev/uinput`.
 Stop other button managers before starting the service. Run these commands as your desktop user.
 
 ```sh
