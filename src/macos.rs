@@ -5,15 +5,15 @@ const SRC: &str = "HIDKeyboardModifierMappingSrc";
 const DST: &str = "HIDKeyboardModifierMappingDst";
 type Mapping = Vec<(u64, u64)>;
 
-fn property(action: &str, value: &str) -> io::Result<String> {
+fn keyboard_properties() -> io::Result<String> {
     // The global property can differ from the mappings on individual keyboards.
     let output = Command::new("/usr/bin/hidutil")
         .args([
             "property",
             "--matching",
             r#"{"PrimaryUsagePage":1,"PrimaryUsage":6}"#,
-            action,
-            value,
+            "--get",
+            "UserKeyMapping",
         ])
         .output()?;
     if !output.status.success() {
@@ -23,7 +23,7 @@ fn property(action: &str, value: &str) -> io::Result<String> {
             &output.stderr
         };
         return Err(io::Error::other(format!(
-            "hidutil {action} failed ({}): {}",
+            "hidutil --get failed ({}): {}",
             output.status,
             String::from_utf8_lossy(detail).trim()
         )));
@@ -90,7 +90,7 @@ fn parse_keyboards(output: &str) -> Option<BTreeMap<u64, Mapping>> {
 }
 
 fn read() -> io::Result<BTreeMap<u64, Mapping>> {
-    let output = property("--get", "UserKeyMapping")?;
+    let output = keyboard_properties()?;
     let keyboards = parse_keyboards(output.trim()).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -104,6 +104,120 @@ fn read() -> io::Result<BTreeMap<u64, Mapping>> {
         ));
     }
     Ok(keyboards)
+}
+
+type Ref = *const std::ffi::c_void;
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOHIDEventSystemClientCreateSimpleClient(allocator: Ref) -> Ref;
+    fn IOHIDEventSystemClientCopyServices(client: Ref) -> Ref;
+    fn IOHIDServiceClientGetRegistryID(service: Ref) -> Ref;
+    fn IOHIDServiceClientSetProperty(service: Ref, key: Ref, value: Ref) -> u8;
+}
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFRelease(value: Ref);
+    fn CFArrayGetCount(array: Ref) -> isize;
+    fn CFArrayGetValueAtIndex(array: Ref, index: isize) -> Ref;
+    fn CFGetTypeID(value: Ref) -> usize;
+    fn CFNumberGetTypeID() -> usize;
+    fn CFNumberGetValue(number: Ref, kind: isize, value: *mut i64) -> u8;
+    fn CFStringCreateWithCString(
+        allocator: Ref,
+        text: *const std::ffi::c_char,
+        encoding: u32,
+    ) -> Ref;
+    fn CFDataCreate(allocator: Ref, data: *const u8, size: isize) -> Ref;
+    fn CFPropertyListCreateWithData(
+        allocator: Ref,
+        data: Ref,
+        options: usize,
+        format: *mut isize,
+        error: *mut Ref,
+    ) -> Ref;
+}
+
+struct Owned(Ref);
+impl Owned {
+    unsafe fn new(value: Ref) -> io::Result<Self> {
+        if value.is_null() {
+            return Err(io::Error::other("could not prepare keyboard mapping"));
+        }
+        Ok(Self(value))
+    }
+}
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // SAFETY: Each non-null Create or Copy result has one owner.
+        unsafe { CFRelease(self.0) }
+    }
+}
+
+fn set(current: &mut BTreeMap<u64, Mapping>, requested: &Mapping) -> io::Result<()> {
+    use std::ptr::{null, null_mut};
+    // The plist wrapper takes 44 bytes and each page 7 pair takes 153.
+    let mut xml = String::with_capacity(44 + requested.len() * 153);
+    xml.push_str(r#"<plist version="1.0"><array>"#);
+    for (src, dst) in requested {
+        write!(xml, "<dict><key>{SRC}</key><integer>{src}</integer><key>{DST}</key><integer>{dst}</integer></dict>").unwrap();
+    }
+    xml.push_str("</array></plist>");
+    debug_assert_eq!(xml.len(), 44 + requested.len() * 153);
+    let changed = || io::Error::other("keyboards or mappings changed before write");
+
+    // SAFETY: The client and copied array keep all borrowed service references alive.
+    // Only numeric IDs from the original keyboard snapshot can become write targets.
+    unsafe {
+        let client = Owned::new(IOHIDEventSystemClientCreateSimpleClient(null()))?;
+        let services = Owned::new(IOHIDEventSystemClientCopyServices(client.0))?;
+        let mut targets = BTreeMap::new();
+        for i in 0..CFArrayGetCount(services.0) {
+            let service = CFArrayGetValueAtIndex(services.0, i);
+            let number = IOHIDServiceClientGetRegistryID(service);
+            let mut id = 0;
+            if number.is_null()
+                || CFGetTypeID(number) != CFNumberGetTypeID()
+                || CFNumberGetValue(number, 4, &mut id) == 0
+                || id == 0
+            {
+                continue;
+            }
+            let id = id as u64;
+            if current.contains_key(&id) && targets.insert(id, service).is_some() {
+                return Err(changed());
+            }
+        }
+        if targets.len() != current.len() {
+            return Err(changed());
+        }
+        let key = Owned::new(CFStringCreateWithCString(
+            null(),
+            c"UserKeyMapping".as_ptr(),
+            0x08000100,
+        ))?;
+        let data = Owned::new(CFDataCreate(null(), xml.as_ptr(), xml.len() as isize))?;
+        let value = Owned::new(CFPropertyListCreateWithData(
+            null(),
+            data.0,
+            0,
+            null_mut(),
+            null_mut(),
+        ))?;
+        for (id, service) in targets {
+            if current[&id] == *requested {
+                continue;
+            }
+            // Recheck before each write. IOKit has no atomic compare and set here.
+            if read()? != *current {
+                return Err(changed());
+            }
+            if IOHIDServiceClientSetProperty(service, key.0, value.0) == 0 {
+                return Err(io::Error::other("could not set UserKeyMapping"));
+            }
+            current.insert(id, requested.clone());
+        }
+    }
+    Ok(())
 }
 
 pub fn apply(pairs: &[(u16, u16)], remove: bool) -> io::Result<()> {
@@ -120,7 +234,7 @@ pub fn apply(pairs: &[(u16, u16)], remove: bool) -> io::Result<()> {
         ));
     }
 
-    let current = read()?;
+    let mut current = read()?;
     if current
         .values()
         .any(|map| !map.is_empty() && *map != requested)
@@ -136,23 +250,8 @@ pub fn apply(pairs: &[(u16, u16)], remove: bool) -> io::Result<()> {
     if current.values().all(|map| *map == requested) {
         return Ok(());
     }
-    if remove {
-        property("--set", r#"{"UserKeyMapping":[]}"#)?;
-    } else {
-        // The wrapper takes 21 bytes. Each page 7 pair takes 90 including a comma.
-        let mut payload = String::with_capacity(21 + requested.len() * 90);
-        payload.push_str(r#"{"UserKeyMapping":["#);
-        for (index, (src, dst)) in requested.iter().enumerate() {
-            if index != 0 {
-                payload.push(',');
-            }
-            write!(payload, r#"{{"{SRC}":{src},"{DST}":{dst}}}"#).unwrap();
-        }
-        payload.push_str("]}");
-        property("--set", &payload)?;
-    }
-    let actual = read()?;
-    if !actual.keys().eq(current.keys()) || actual.values().any(|map| *map != requested) {
+    set(&mut current, &requested)?;
+    if read()? != current {
         return Err(io::Error::other(
             "hidutil did not confirm UserKeyMapping on every keyboard",
         ));
