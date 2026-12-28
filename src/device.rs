@@ -477,26 +477,15 @@ pub fn device_scan_at(directory: &Path) -> io::Result<Vec<Device>> {
             paths.push(entry.path());
         }
     }
-    // Retain the C scan's parallel initialization and directory-order results.
-    std::thread::scope(|scope| {
-        let mut workers = Vec::new();
-        for path in paths {
-            workers.push(
-                std::thread::Builder::new()
-                    .spawn_scoped(scope, move || initialize_device(&path))?,
-            );
+    // Direct calls retain directory-order results without worker threads whose
+    // cached 2 MiB stacks stay locked and resident under mlockall(MCL_FUTURE).
+    let mut devices = Vec::new();
+    for path in paths {
+        if let Some(device) = initialize_device(&path)? {
+            devices.push(device);
         }
-        let mut devices = Vec::new();
-        for worker in workers {
-            if let Some(device) = worker
-                .join()
-                .map_err(|_| io::Error::other("device scan worker panicked"))??
-            {
-                devices.push(device);
-            }
-        }
-        Ok(devices)
-    })
+    }
+    Ok(devices)
 }
 
 /// Parses one complete inotify record. Only IN_CREATE event* names qualify.
