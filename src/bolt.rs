@@ -431,17 +431,27 @@ impl Receiver {
                 continue;
             }
             let slot = &mut devices[n as usize];
-            if r[2] == 0x41 {
-                *slot = if r[4] & 0x40 != 0 {
-                    None
-                } else {
-                    self.setup(n, false, dpi)?
-                };
-            } else if let Some(dev) = slot {
-                if r[2] == dev.wireless && r[3] == 0 && r[5] == 1 {
-                    *slot = self.setup(n, false, dpi)?;
-                    continue;
+            if r[2] == 0x41 && r[4] & 0x40 != 0 {
+                *slot = None;
+            } else if r[2] == 0x41
+                || slot.is_some_and(|dev| r[2] == dev.wireless && r[3] == 0 && r[5] == 1)
+            {
+                let previous = slot.take();
+                match self.setup(n, false, dpi) {
+                    Ok(device) => *slot = device,
+                    Err(error) => {
+                        // Reuse old feature indices only if the same model is still paired.
+                        if let Some(dev) = previous {
+                            self.cleaning_up = true;
+                            let model = if dev.wheel.is_some() { M650 } else { MX };
+                            if self.paired(n).ok() == Some(model) {
+                                *slot = Some(dev);
+                            }
+                        }
+                        return Err(error);
+                    }
                 }
+            } else if let Some(dev) = slot {
                 let wheel = dev.wheel;
                 dev.input(&r, |action| match action {
                     Action::Tap(key) => tap(out, key),
@@ -529,17 +539,23 @@ fn serve(rx: &mut Receiver, dpi: Option<u16>) -> io::Result<()> {
         let Some(dev) = dev else { continue };
         let n = index as u8;
         let keys = if let Some(wheel) = dev.wheel {
-            let _ = rx.request(n, wheel, 0x10, &[0]);
+            if let Err(e) = rx.request(n, wheel, 0x10, &[0]) {
+                eprintln!("Bolt slot {n}: failed to restore wheel: {e}");
+            }
             &[FORWARD][..]
         } else {
             &KEYS[..]
         };
         for &cid in keys {
-            let _ = rx.divert(n, dev.controls, cid, false);
+            if let Err(e) = rx.divert(n, dev.controls, cid, false) {
+                eprintln!("Bolt slot {n}: failed to restore control {cid:04x}: {e}");
+            }
         }
     }
-    if flags[5] & 9 != 9 {
-        let _ = rx.request(255, 0x80, 0, &flags[4..7]);
+    if flags[5] & 9 != 9
+        && let Err(e) = rx.request(255, 0x80, 0, &flags[4..7])
+    {
+        eprintln!("Failed to restore Bolt receiver flags: {e}");
     }
     result
 }
