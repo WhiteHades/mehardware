@@ -163,13 +163,14 @@ pub fn apply(pairs: &[(u16, u16)], remove: bool) -> io::Result<()> {
             _ => 0,
         };
         let close = RegCloseKey(key);
+        let change = change?;
         if status != 0 {
             return Err(io::Error::from_raw_os_error(status));
         }
         if close != 0 {
             return Err(io::Error::from_raw_os_error(close));
         }
-        if change? && CommitTransaction(transaction) == 0 {
+        if change && CommitTransaction(transaction) == 0 {
             return Err(io::Error::last_os_error());
         }
     }
