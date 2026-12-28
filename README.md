@@ -1,129 +1,95 @@
-<div align="center">
-<pre>
- _                  _                    _
-| | _____ _   _  __| |      _ __ _   _ ___| |_
-| |/ / _ \ | | |/ _` |_____| '__| | | / __| __|
-|   &lt;  __/ |_| | (_| |_____| |  | |_| \__ \ |_
-|_|\_\___|\__, |\__,_|     |_|   \__,_|___/\__|
-          |___/
-</pre>
+<p align="center"><img src="assets/logo.svg" width="112" height="112" alt="mehardware"></p>
+<h1 align="center">mehardware</h1>
+<p align="center">Remap keys with a text file. Use layers, tap and hold, and Logi Bolt shortcuts on Linux.</p>
+<p align="center">
+  <a href="#quick-start"><img alt="Linux, macOS and Windows" src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows-75659a?style=flat-square"></a>
+  <a href="https://rustup.rs"><img alt="Rust 1.98.1" src="https://img.shields.io/badge/Rust-1.98.1-b4befe?style=flat-square"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ff8338?style=flat-square"></a>
+</p>
 
-![Linux](https://img.shields.io/badge/Linux-grey)
-![Rust](https://img.shields.io/badge/Rust-1.98%2B-orange)
-[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-</div>
+## Quick start
 
-keyd-rust remaps Linux keyboards in Wayland, X11 and the console.
-It is a Rust rewrite of [keyd](https://github.com/rvaiya/keyd).
-
-## Install
-
-You need Rust 1.98+, Cargo, make and scdoc. On Arch Linux:
+Install [Rust with rustup](https://rustup.rs), then try the included Caps Lock and Escape swap.
 
 ```sh
-git clone https://github.com/WhiteHades/keyd-rust.git
-cd keyd-rust
-cargo fetch --locked
-bash packaging/build
-sudo pacman -U .tmp/package/*.pkg.tar.zst
+git clone https://github.com/WhiteHades/mehardware.git
+cd mehardware
+cargo build --release --locked
+cargo run --release --locked -- check examples/swap.conf
 ```
 
-Elsewhere, use `make && make man && sudo make install`.
-The daemon needs `getent` and access to `/dev/input` and `/dev/uinput`.
-Back up your configuration and stop/remove original keyd before starting keyd-rust.
-
-## Configure
-
-Create `/etc/keyd-rust/default.conf`, or reuse a keyd config:
-
-```sh
-sudo install -d /etc/keyd-rust && sudoedit /etc/keyd-rust/default.conf
-```
+The check leaves your keyboard unchanged. Edit [swap.conf](examples/swap.conf) to change the bindings.
 
 ```ini
 [ids]
 *
 
 [main]
-esc = capslock
 capslock = esc
-rightcontrol = layer(arrows)
-
-[arrows]
-i = up
-j = left
-k = down
-l = right
+esc = capslock
 ```
 
-The example swaps Escape/Caps Lock and makes Right Control+i/j/k/l arrows.
-Validate before starting:
+## Linux
+
+For full keyboard remapping, install Make and use the built-in [keyd](https://github.com/rvaiya/keyd) Rust port.
+Existing `keyd-rust` users can keep their configuration, service and commands.
 
 ```sh
-sudo keyd-rust check && sudo systemctl enable --now keyd-rust
+make
+sudo make install-built
+sudo install -D -m 644 examples/swap.conf /etc/keyd-rust/swap.conf
+sudo mehardware check
+sudo systemctl enable --now keyd-rust
 ```
 
-After edits, run `sudo keyd-rust check && sudo keyd-rust reload`.
-Without systemd, run `keyd-rust` as root through your init system.
+Use the example on a fresh install. If you have a configuration, edit that file instead.
+After edits, run `sudo mehardware check && sudo mehardware reload`.
+Stop the original keyd daemon before starting this one. Only install trusted configurations.
+See [layers, tap and hold, macros and recovery](docs/linux.md).
 
-## Syntax
+## macOS and Windows
 
-Files use `.conf` and start with `[ids]`. `sudo keyd-rust monitor` shows IDs and
-pressed keys; `keyd-rust list-keys` lists all names. `#` starts a comment line.
-The last binding wins.
+Use simple one-to-one mappings in `[main]`. The system applies them to all keyboards.
+Keep the file so you can undo the same mappings.
 
-| Binding | What it does |
+```sh
+./target/release/mehardware apply examples/swap.conf
+./target/release/mehardware remove examples/swap.conf
+```
+
+Run the first command to apply. Save the second for when you want to undo the change.
+Windows changes affect every user. Build first, then run the compiled program as administrator and restart Windows after each change.
+On macOS, mappings last until restart or the last keyboard disconnects.
+These backends need testing on physical machines. Layers and Bolt controls currently require Linux.
+
+## Logi Bolt on Linux
+
+Connect one Bolt receiver with an MX Keys Mini or Signature M650 L.
+Wake the devices, then check the receiver.
+
+```sh
+./target/release/mehardware logitech --check
+```
+
+Your desktop user needs access to the receiver's hidraw interface and `/dev/uinput`.
+Stop other button managers before starting the service. Run these commands as your desktop user.
+
+```sh
+make install-logitech
+systemctl --user enable --now mehardware-logitech.service
+```
+
+Bind the output keys in your desktop settings.
+
+| Control | Output |
 | --- | --- |
-| `a = b` | Map A to B. |
-| `a = C-c` | Send Ctrl+C. |
-| `j+k = esc` | J and K together produce Escape. |
-| `f1 = macro(hello space world enter)` | Type "hello world", then Enter. |
-| `rightcontrol = layer(arrows)` | Hold the `arrows` layer. |
-| `space = overload(shift, space)` | Tap Space or hold Shift. |
-| `f2 = overloadd(arrows, tab, esc, 250)` | Tap Tab, double tap Escape or hold `arrows`. |
-| `a = noop` | Disable A. |
+| Screen Capture | Print Screen |
+| Dictation or a click on the front mouse button | F9 |
+| Emoji | F16 |
+| Hold the front mouse button and scroll up or down | F17 or F18 per notch |
 
-Prefixes are `C` Control, `A` Alt, `S` Shift, `M` Meta/Super and `G` AltGr.
-Combine them as `C-S-z`. Bind Ctrl+J with `j = ...` in `[control]`, not `C-j = ...`.
+To stop, run `systemctl --user disable --now mehardware-logitech.service`.
+For a foreground session with a fixed mouse sensitivity, run
+`./target/release/mehardware logitech --dpi 4000` instead.
 
-For `overloadd`, choose a timeout in milliseconds. The second press must start
-before the first release's deadline, then finish within its own timeout.
-A lone tap waits; holding activates the layer immediately.
-
-| Syntax | Purpose |
-| --- | --- |
-| `[ids]` | `*` matches all keyboards; ID selects one; `-ID` after `*` excludes it. |
-| `[main]` / `[arrows]` | Default bindings / custom layer. Unmapped keys are unchanged. |
-| `[arrows:C]` | Control on unbound keys; explicit bindings omit it. |
-| `[control+shift]` | Both layers active. Define custom components first. |
-| `oneshot(shift)` / `toggle(arrows)` | Layer for the next key / turn a layer on or off. |
-| `clear()` | Clear toggled and oneshot layers. |
-| `[name:layout]` / `setlayout(name)` | Defines / selects a layout. |
-| `[global]` | Options, such as `chord_timeout = 50`. |
-| `[aliases]` | Shared key names. |
-| `include common` | Load from `/etc/keyd-rust/` or installed data, after `[ids]`. |
-
-## Help and recovery
-
-Hold **Backspace + Escape + Enter** to stop the daemon if the keyboard becomes
-unusable. Fix the config and restart. Read errors with `sudo journalctl -eu keyd-rust`.
-
-Only use trusted configs. `command(...)` runs as the daemon's user, usually root.
-Treat `keyd-rust` group membership as root access.
-
-Read the [manual](docs/keyd-rust.scdoc), or `man keyd-rust`, for all actions, options
-and Unicode setup. More examples are in [examples](examples/) and the
-[application mapper](docs/keyd-rust-application-mapper.scdoc) manual.
-
-## Differences from keyd
-
-| Comparison | Original keyd | keyd-rust |
-| --- | --- | --- |
-| Implementation | C daemon, some Python tools | Rust, no C engine or bridge |
-| Double tap action | No `overloadd` | Tap, double tap, immediate held layer; configurable timing |
-| Device removal | Keeps removed-device descriptors | Closes them |
-
-Linux kernel checks passed on x86_64, i686 and ARM64, including x86_64 musl.
-Lower latency, memory use or binary size have not been established.
-
-MIT license. See [LICENSE](LICENSE).
+[Linux manual](docs/keyd-rust.scdoc) · [Examples](examples/) · [Security](SECURITY.md) · [MIT license](LICENSE)

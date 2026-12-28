@@ -12,6 +12,7 @@ use crate::{config, ipc, keys, log};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Help,
+    Unknown,
     Version,
     Check,
     Monitor,
@@ -35,18 +36,21 @@ pub fn command(name: &OsStr) -> Command {
         b"listen" => Command::Listen,
         b"reload" => Command::Reload,
         b"list-keys" => Command::ListKeys,
-        _ => Command::Help,
+        _ => Command::Unknown,
     }
 }
 
 pub fn help(output: &mut impl Write) -> io::Result<()> {
     output.write_all(concat!(
-        "usage: keyd-rust [-v] [-h] [command] [<args>]\n\n",
+        "usage: mehardware [-v] [-h] [command] [<args>]\n\n",
         "Commands:\n",
+        "    logitech [--check | --dpi N]  Handle supported Logi Bolt controls.\n",
         "    monitor [-t]                   Print key events in real time.\n",
         "    check [<config file>...]       Check the supplied config files for errors. If no files are supplied, all .conf files in the config directory will be checked.\n",
         "    list-keys                      Print a list of valid key names.\n",
-        "    reload                         Trigger a reload .\n",
+        "    reload                         Reload the configuration.\n",
+        "    input [text...]                Type text from arguments or standard input.\n",
+        "    do [macro...]                  Run a macro from arguments or standard input.\n",
         "    listen                         Print layer state changes of the running keyd-rust daemon to stdout.\n",
         "    bind <binding> [<binding>...]  Add the supplied bindings to all loaded configs.\n",
         "Options:\n",
@@ -56,7 +60,7 @@ pub fn help(output: &mut impl Write) -> io::Result<()> {
 }
 
 pub fn version(output: &mut impl Write) -> io::Result<()> {
-    writeln!(output, "keyd-rust {}", crate::BUILD_VERSION)
+    writeln!(output, "mehardware {}", crate::BUILD_VERSION)
 }
 
 pub fn list_keys(output: &mut impl Write) -> io::Result<()> {

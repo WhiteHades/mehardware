@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
+  <title id="title">mehardware</title>
+  <desc id="desc">A lavender keycap and a violet switch interlock around an orange contact.</desc>
+  <defs>
+    <path id="cap" d="M39 13Q48 8 57 13L78 25Q87 30 78 36L57 48Q48 53 39 48L18 36Q9 30 18 25Z"/>
+    <path id="base" d="M15 48V58Q15 65 22 69L40 79Q48 84 56 79L74 69Q81 65 81 58V48"/>
+    <path id="stem" d="M36 34V55A12 12 0 0 0 60 55V34A12 12 0 0 0 36 34Z"/>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="96" height="96">
+      <rect width="96" height="96" fill="white"/>
+      <path d="M60 31V54" stroke="black" stroke-width="16"/>
+    </mask>
+    <mask id="over" maskUnits="userSpaceOnUse" x="0" y="0" width="96" height="96">
+      <rect width="96" height="96" fill="white"/>
+      <path d="M24 39L45 51" stroke="black" stroke-width="17"/>
+    </mask>
+  </defs>
+  <g fill="none" stroke-width="8">
+    <use href="#base" stroke="#75659a" stroke-linecap="round"/>
+    <use href="#cap" stroke="#b4befe" mask="url(#gap)"/>
+    <use href="#stem" stroke="#ff8338" mask="url(#over)"/>
+  </g>
+  <circle cx="48" cy="34" r="4" fill="#ff8338"/>
+</svg>
