@@ -403,11 +403,22 @@ impl Device {
             // Keep the upper bound exclusive, including the partial final byte.
             state[KEY_MAX / 8] &= (1 << (KEY_MAX % 8)) - 1;
             if state == [0; KEY_MASK_SIZE] {
+                // A second press may arrive while the previous release settles.
+                if pending_release {
+                    let _ = sleep_us_once(100);
+                    pending_release = false;
+                    continue;
+                }
+                // Discard only pre-grab input. Recheck after each batch.
+                let mut bytes = [0; InputEvent::SIZE * 16];
+                if matches!(linux::read(fd, &mut bytes), Ok(n) if n > 0) {
+                    continue;
+                }
                 break;
             }
             pending_release = true;
-            // A queued event can keep the fd readable. Leave it intact until
-            // the grab succeeds and pace further checks in that case.
+            // A queued event keeps the fd readable until all keys are up.
+            // Pace state checks while waiting for the release.
             if queued {
                 let _ = sleep_us_once(1_000);
             } else {
@@ -426,15 +437,7 @@ impl Device {
         if shutdown_signal() != 0 {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        if pending_release {
-            let _ = sleep_us_once(100);
-        }
-        if shutdown_signal() != 0 {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
         linux::evdev_grab(fd, true).map_err(|error| ioctl_failure("EVIOCGRAB", error))?;
-        let mut bytes = [0; InputEvent::SIZE];
-        while shutdown_signal() == 0 && matches!(linux::read(fd, &mut bytes), Ok(n) if n > 0) {}
         self.grabbed = true;
         if shutdown_signal() != 0 {
             return Err(io::ErrorKind::Interrupted.into());
