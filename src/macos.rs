@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, io, process::Command};
+use std::{collections::BTreeMap, fmt::Write, io, process::Command};
 
 const KEYBOARD_PAGE: u64 = 7 << 32;
 const SRC: &str = "HIDKeyboardModifierMappingSrc";
@@ -136,12 +136,21 @@ pub fn apply(pairs: &[(u16, u16)], remove: bool) -> io::Result<()> {
     if current.values().all(|map| *map == requested) {
         return Ok(());
     }
-    let entries = requested
-        .iter()
-        .map(|(src, dst)| format!(r#"{{"{SRC}":{src},"{DST}":{dst}}}"#))
-        .collect::<Vec<_>>()
-        .join(",");
-    property("--set", &format!(r#"{{"UserKeyMapping":[{entries}]}}"#))?;
+    if remove {
+        property("--set", r#"{"UserKeyMapping":[]}"#)?;
+    } else {
+        // The wrapper takes 21 bytes. Each page 7 pair takes 90 including a comma.
+        let mut payload = String::with_capacity(21 + requested.len() * 90);
+        payload.push_str(r#"{"UserKeyMapping":["#);
+        for (index, (src, dst)) in requested.iter().enumerate() {
+            if index != 0 {
+                payload.push(',');
+            }
+            write!(payload, r#"{{"{SRC}":{src},"{DST}":{dst}}}"#).unwrap();
+        }
+        payload.push_str("]}");
+        property("--set", &payload)?;
+    }
     let actual = read()?;
     if !actual.keys().eq(current.keys()) || actual.values().any(|map| *map != requested) {
         return Err(io::Error::other(

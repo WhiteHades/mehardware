@@ -15,7 +15,10 @@ use std::{
 type Report = [u8; 20];
 const MX: u16 = 0xb369;
 const M650: u16 = 0xb02a;
-const KEYS: [u16; 3] = [0x103, 0x108, 0x10a];
+const DICTATION: u16 = 0x103;
+const EMOJI: u16 = 0x108;
+const SCREEN_CAPTURE: u16 = 0x10a;
+const KEYS: [u16; 3] = [DICTATION, EMOJI, SCREEN_CAPTURE];
 const FORWARD: u16 = 0x56;
 
 struct Receiver {
@@ -237,9 +240,9 @@ impl Device {
             return Ok(());
         }
         if r[0] == 0x11 && r[2] == self.controls {
-            let down = |cid: u16| r[4..12].as_chunks::<2>().0.contains(&cid.to_be_bytes());
+            let controls = r[4..12].as_chunks::<2>().0;
             if self.wheel.is_some() {
-                let pressed = down(FORWARD);
+                let pressed = controls.contains(&FORWARD.to_be_bytes());
                 if pressed != (self.held != 0) {
                     send(Action::Wheel(pressed))?;
                     if !pressed && !self.scrolled {
@@ -249,15 +252,20 @@ impl Device {
                     self.scrolled = false;
                 }
             } else {
-                for (i, (cid, key)) in KEYS
-                    .into_iter()
-                    .zip([KEYD_F9, KEYD_F16, KEYD_SYSRQ])
-                    .enumerate()
-                {
+                let mut held = 0u8;
+                for cid in controls {
+                    held |= match u16::from_be_bytes(*cid) {
+                        DICTATION => 1,
+                        EMOJI => 2,
+                        SCREEN_CAPTURE => 4,
+                        _ => 0,
+                    };
+                }
+                for (i, key) in [KEYD_F9, KEYD_F16, KEYD_SYSRQ].into_iter().enumerate() {
                     let bit = 1 << i;
-                    if down(cid) {
+                    if held & bit != 0 {
                         if self.held & bit == 0 {
-                            send(Action::Tap(key))?
+                            send(Action::Tap(key))?;
                         }
                         self.held |= bit;
                     } else {
@@ -371,9 +379,9 @@ impl Receiver {
             let active = self.diverted(n, controls, cid)?;
             if check {
                 let label = match cid {
-                    0x103 => "Dictation",
-                    0x108 => "Emoji",
-                    0x10a => "Screen Capture",
+                    DICTATION => "Dictation",
+                    EMOJI => "Emoji",
+                    SCREEN_CAPTURE => "Screen Capture",
                     _ => "Forward",
                 };
                 println!("{label}: {}", if active { "diverted" } else { "regular" });
