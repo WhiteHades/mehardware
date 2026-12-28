@@ -10,13 +10,16 @@ fn encode(pairs: &[(u16, u16)]) -> io::Result<Vec<u8>> {
             "invalid map size",
         ));
     }
-    let mut pairs = pairs.to_vec();
-    pairs.sort_unstable_by_key(|&(source, _)| source);
-    let mut data = vec![0; 8];
+    let mut pairs = std::borrow::Cow::Borrowed(pairs);
+    if !pairs.is_sorted() {
+        pairs.to_mut().sort_unstable();
+    }
+    let mut data = Vec::with_capacity(16 + 4 * pairs.len());
+    data.extend_from_slice(&[0; 8]);
     // The count includes the final null mapping.
     data.extend_from_slice(&(pairs.len() as u32 + 1).to_le_bytes());
     let mut previous = 0;
-    for (source, target) in pairs {
+    for &(source, target) in pairs.iter() {
         if !valid(source) || source == previous || (target != 0 && !valid(target)) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
