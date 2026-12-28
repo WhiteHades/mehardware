@@ -16,7 +16,8 @@ name = "keyd_rust"
 path = "src/lib.rs"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
+opt-level = "s"
 codegen-units = 1
 strip = true
 
