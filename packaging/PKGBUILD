@@ -5,7 +5,7 @@ pkgver=2.6.0.r${_commit:0:7}
 pkgrel=1
 pkgdesc='Pure Rust keyboard remapping daemon'
 arch=('x86_64')
-url='https://github.com/WhiteHades/keyd-rust'
+url='https://github.com/WhiteHades/mehardware'
 license=('MIT')
 depends=('glibc' 'libgcc' 'systemd')
 makedepends=('cargo' 'rust' 'scdoc')
@@ -24,7 +24,10 @@ build() {
 
 package() {
     cd "$srcdir/keyd-rust-${_commit}"
-    make install DESTDIR="$pkgdir" PREFIX=/usr COMMIT="${_commit:0:7}" VKBD=uinput FORCE_SYSTEMD=1
+    make install-built DESTDIR="$pkgdir" PREFIX=/usr COMMIT="${_commit:0:7}" VKBD=uinput FORCE_SYSTEMD=1
+    # Preserve the existing package file list for in-place upgrades.
+    unlink "$pkgdir/usr/bin/keyd-rust"
+    mv "$pkgdir/usr/bin/mehardware" "$pkgdir/usr/bin/keyd-rust"
     rmdir "$pkgdir/etc/keyd-rust" "$pkgdir/etc"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/keyd-rust/LICENSE"
 }

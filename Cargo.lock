@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "keyd-rust"
+name = "mehardware"
 version = "2.6.0"

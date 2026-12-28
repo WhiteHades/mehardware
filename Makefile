@@ -9,7 +9,7 @@ SOCKET_PATH=/var/run/keyd-rust.socket
 CARGO?=cargo
 CARGO_TARGET_DIR?=target
 BUILD_DIR=$(CARGO_TARGET_DIR)$(if $(CARGO_BUILD_TARGET),/$(CARGO_BUILD_TARGET))
-BINARIES=keyd-rust keyd-rust-application-mapper keyd-rust-generate-xcompose keyd-rust-dump-xkb-config
+BINARIES=mehardware keyd-rust-application-mapper keyd-rust-generate-xcompose keyd-rust-dump-xkb-config
 DOCS=README.md LICENSE
 
 quote = '$(subst ','"'"',$(1))'
@@ -22,13 +22,15 @@ BUILD_ENV = $(if $(CARGO_BUILD_TARGET),CARGO_BUILD_TARGET=$(call quote,$(CARGO_B
 	KEYD_VKBD=$(call quote,$(VKBD))
 
 all:
-	$(BUILD_ENV) $(CARGO) build --locked --release --target-dir $(call quote,$(CARGO_TARGET_DIR)) $(foreach binary,$(BINARIES),--bin $(binary))
+	$(BUILD_ENV) $(CARGO) build --features linux-tools --locked --release --target-dir $(call quote,$(CARGO_TARGET_DIR)) $(foreach binary,$(BINARIES),--bin $(binary))
 	@set -e; for binary in $(BINARIES); do install -Dm755 $(call quote,$(BUILD_DIR)/release)/"$$binary" "bin/$$binary"; done
+	@ln -sf mehardware bin/keyd-rust
 debug:
-	$(BUILD_ENV) $(CARGO) build --locked --target-dir $(call quote,$(CARGO_TARGET_DIR)) $(foreach binary,$(BINARIES),--bin $(binary))
+	$(BUILD_ENV) $(CARGO) build --features linux-tools --locked --target-dir $(call quote,$(CARGO_TARGET_DIR)) $(foreach binary,$(BINARIES),--bin $(binary))
 	@set -e; for binary in $(BINARIES); do install -Dm755 $(call quote,$(BUILD_DIR)/debug)/"$$binary" "bin/$$binary"; done
+	@ln -sf mehardware bin/keyd-rust
 compose:
-	$(BUILD_ENV) $(CARGO) run --locked --release --target-dir $(call quote,$(CARGO_TARGET_DIR)) --bin keyd-rust-generate-xcompose
+	$(BUILD_ENV) $(CARGO) run --features linux-tools --locked --release --target-dir $(call quote,$(CARGO_TARGET_DIR)) --bin keyd-rust-generate-xcompose
 man:
 	mkdir -p data
 	@set -e; for f in docs/*.scdoc; do \
@@ -40,7 +42,10 @@ man:
 		mv "$$target.gz.tmp" "$$target"; \
 		rm -f "$$target.tmp"; \
 	done
+.PHONY: install-built
 install: all
+	$(MAKE) install-built
+install-built:
 	@set -e; prefix=$(call quote,$(DESTDIR)$(PREFIX)); \
 	config=$(call quote,$(DESTDIR)$(CONFIG_DIR)); \
 	service_prefix=$$(printf '%s' $(call quote,$(PREFIX)) | sed 's/[\\\&#]/\\&/g'); \
@@ -60,6 +65,7 @@ install: all
 		"$$prefix/share/man/man1" "$$prefix/share/doc/keyd-rust/examples"; \
 	if [ -z $(call quote,$(DESTDIR)) ]; then groupadd keyd-rust || :; fi; \
 	install -m755 $(addprefix bin/,$(BINARIES)) "$$prefix/bin/"; \
+	ln -sf mehardware "$$prefix/bin/keyd-rust"; \
 	install -m644 $(DOCS) "$$prefix/share/doc/keyd-rust/"; \
 	install -m644 examples/* "$$prefix/share/doc/keyd-rust/examples/"; \
 	install -m644 layouts/* "$$prefix/share/keyd-rust/layouts/"; \
@@ -69,7 +75,7 @@ install: all
 uninstall:
 	@set -e; prefix=$(call quote,$(DESTDIR)$(PREFIX)); \
 	if [ -z $(call quote,$(DESTDIR)) ]; then groupdel keyd-rust || :; fi; \
-	rm -f -- "$$prefix/bin/keyd-rust" "$$prefix/bin/keyd-rust-application-mapper" \
+	rm -f -- "$$prefix/bin/mehardware" "$$prefix/bin/keyd-rust" "$$prefix/bin/keyd-rust-application-mapper" \
 		"$$prefix/bin/keyd-rust-usb-gadget.sh" \
 		"$$prefix/bin/keyd-rust-generate-xcompose" \
 		"$$prefix/bin/keyd-rust-dump-xkb-config" \
@@ -87,9 +93,16 @@ uninstall:
 		rmdir -- "$$prefix/$$d" 2>/dev/null || :; \
 	done
 clean:
-	rm -f -- $(addprefix bin/,$(BINARIES)) keyd-rust.service src/vkbd/keyd-rust-usb-gadget.service
+	rm -f -- bin/keyd-rust $(addprefix bin/,$(BINARIES)) keyd-rust.service src/vkbd/keyd-rust-usb-gadget.service
 	@rmdir bin 2>/dev/null || :
 test: test-io
 test-io:
-	$(BUILD_ENV) $(CARGO) run --locked --target-dir $(call quote,$(CARGO_TARGET_DIR)) --example keyboard-e2e -- t/test.conf t/*.t
-	$(BUILD_ENV) $(CARGO) run --locked --target-dir $(call quote,$(CARGO_TARGET_DIR)) --example double-tap-e2e -- t/double-tap.conf
+	$(BUILD_ENV) $(CARGO) run --features linux-tools --locked --target-dir $(call quote,$(CARGO_TARGET_DIR)) --example keyboard-e2e -- t/test.conf t/*.t
+	$(BUILD_ENV) $(CARGO) run --features linux-tools --locked --target-dir $(call quote,$(CARGO_TARGET_DIR)) --example double-tap-e2e -- t/double-tap.conf
+
+.PHONY: install-logitech
+install-logitech:
+	$(CARGO) build --locked --release --bin mehardware --target-dir $(call quote,$(CARGO_TARGET_DIR))
+	install -Dm755 $(call quote,$(BUILD_DIR)/release)/mehardware "$(HOME)/.local/bin/mehardware"
+	install -Dm644 packaging/mehardware-logitech.service "$(HOME)/.config/systemd/user/mehardware-logitech.service"
+	systemctl --user daemon-reload

@@ -1,0 +1,19 @@
+[Unit]
+Description=mehardware Logi Bolt shortcuts
+PartOf=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/mehardware logitech
+Restart=on-failure
+RestartSec=3
+SuccessExitStatus=2 15
+TimeoutStopSec=10
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

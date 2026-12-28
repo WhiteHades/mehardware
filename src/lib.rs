@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 // Rust port of keyd. See LICENSE for the original project's attribution.
 pub mod appmapper;
 pub mod cli;

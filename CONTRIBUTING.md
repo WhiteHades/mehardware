@@ -1,3 +1,3 @@
-File an issue for bugs or proposed features in keyd-rust.
-Small build fixes can be submitted as pull requests.
-Open an issue before changing core behavior, and preserve existing behavior unless a change is agreed.
+Send focused changes as pull requests. Include the behavior you tested and the platforms you used.
+Run `cargo test --locked` and, on Linux, `make test`. Use synthetic device reports in tests.
+Report vulnerabilities [privately](SECURITY.md).
