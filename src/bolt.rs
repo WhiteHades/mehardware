@@ -64,8 +64,17 @@ impl Receiver {
     }
 
     fn wait_for_receiver() -> io::Result<Self> {
+        match Self::open() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Self::wait_for_hotplug(),
+            other => other,
+        }
+    }
+
+    #[cold]
+    fn wait_for_hotplug() -> io::Result<Self> {
         let watch = linux::inotify_create()?;
         linux::inotify_watch(watch.as_fd(), c"/dev")?;
+        // Rescan after arming the watch in case the receiver arrived during setup.
         loop {
             match Self::open() {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (),
