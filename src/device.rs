@@ -7,7 +7,7 @@ use crate::runtime::{shutdown_signal, sleep_us_once};
 use crate::{dbg, log};
 use std::ffi::OsString;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
@@ -392,6 +392,7 @@ impl Device {
         }
         let fd = self.fd().ok_or(io::ErrorKind::NotConnected)?;
         let mut pending_release = false;
+        let mut queued = false;
         loop {
             if shutdown_signal() != 0 {
                 return Err(io::ErrorKind::Interrupted.into());
@@ -399,10 +400,28 @@ impl Device {
             let mut state = [0; KEY_MASK_SIZE];
             linux::evdev_key_state(fd, &mut state)
                 .map_err(|error| ioctl_failure("ioctl EVIOCGKEY", error))?;
-            if !(0..KEY_MAX).any(|i| (state[i / 8] >> (i % 8)) & 1 != 0) {
+            // Keep the upper bound exclusive, including the partial final byte.
+            state[KEY_MAX / 8] &= (1 << (KEY_MAX % 8)) - 1;
+            if state == [0; KEY_MASK_SIZE] {
                 break;
             }
             pending_release = true;
+            // A queued event can keep the fd readable. Leave it intact until
+            // the grab succeeds and pace further checks in that case.
+            if queued {
+                let _ = sleep_us_once(1_000);
+            } else {
+                let mut events = [linux::PollFd {
+                    fd: fd.as_raw_fd(),
+                    events: linux::POLLIN,
+                    revents: 0,
+                }];
+                match crate::runtime::poll_interruptible(&mut events, 10) {
+                    Ok(n) => queued = n != 0,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                    Err(e) => return Err(e),
+                }
+            }
         }
         if shutdown_signal() != 0 {
             return Err(io::ErrorKind::Interrupted.into());
