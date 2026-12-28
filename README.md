@@ -31,7 +31,7 @@ esc = capslock
 
 ## Linux
 
-For full keyboard remapping, install Make and use the built-in [keyd](https://github.com/rvaiya/keyd) Rust port.
+Install Make to build the Linux keyboard service.
 Existing `keyd-rust` users can keep their configuration, service and commands.
 
 ```sh
@@ -44,7 +44,7 @@ sudo systemctl enable --now keyd-rust
 
 Use the example on a fresh install. If you have a configuration, edit that file instead.
 After edits, run `sudo mehardware check && sudo mehardware reload`.
-Stop the original keyd daemon before starting this one. Only install trusted configurations.
+Stop other keyboard remappers before starting the service. Only install trusted configurations.
 See [layers, tap and hold, macros and recovery](docs/linux.md).
 
 ## macOS and Windows
@@ -101,3 +101,5 @@ For a foreground session with a fixed mouse sensitivity, run
 `./target/release/mehardware logitech --dpi 4000` instead.
 
 [Linux manual](docs/keyd-rust.scdoc) · [Examples](examples/) · [Security](SECURITY.md) · [MIT license](LICENSE)
+
+The Linux keyboard engine is a Rust port of [keyd](https://github.com/rvaiya/keyd) by Raheman Vaiya.
